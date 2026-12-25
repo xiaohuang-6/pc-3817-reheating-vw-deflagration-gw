@@ -35,11 +35,15 @@ def kappa_espinosa_deflag(alpha, vw):
     return (cs ** 2.2 * kA * kB) / ((cs ** 2.2 - vw ** 2.2) * kB + vw * cs ** 1.2 * kA)
 
 
-def validate_shard(r, expected_cfg=None, span=None):
+def validate_shard(r, expected_cfg=None, span=None, fixed=False):
     """Raise AssertionError on any physics, conservation, spectral, clock, or schema violation."""
     assert is_finite_tree(r), "non-finite value (NaN/Inf)"
     assert r["problem"] == "PC-3817", "wrong problem id"
     assert r["N"] == 192 and r["final"] is True, "incomplete or wrong grid"
+    if fixed:
+        assert r.get("fix_nyq") is True and r.get("fix_adv") is True and r.get("fix_mode") == "all", (
+            "fixed shard missing fix_nyq/fix_adv/fix_mode=all"
+        )
     assert abs(r["cs2"] - 1.0 / 3.0) < 1e-6, "cs2 != 1/3"
     assert r["growth"] == 0.0 and r["HR"] == 0.0, "unexpected growth or HR"
     assert r["Nbubbles"] == len(r["bubbles"]) == 83, "bubble count mismatch"
@@ -49,15 +53,18 @@ def validate_shard(r, expected_cfg=None, span=None):
     if expected_cfg is not None:
         assert (r["alpha"], r["vw"], r["slow"]) == expected_cfg, "grid parameter mismatch"
 
-    # Exact completion-time consistency with archived advance(t) formula
+    # Exact completion-time consistency with advance(t) formula (C^1 hold if fixed, clamp if archived)
     if span is not None:
         Dmax = r["vw"] * span
         sl = r["slow"]
-        adv_span = r["vw"] * span * (1.0 - 0.5 * sl)
-        if adv_span < Dmax:
-            tc_pred = Dmax / (r["vw"] * (1.0 - 0.5 * sl))
+        if fixed:
+            tc_pred = span if sl == 0.0 else span * (1.0 - 0.5 * sl) / (1.0 - sl)
         else:
-            tc_pred = span if sl == 0.0 else span * (1.0 - math.sqrt(1.0 - 2.0 * sl)) / sl
+            adv_span = r["vw"] * span * (1.0 - 0.5 * sl)
+            if adv_span < Dmax:
+                tc_pred = Dmax / (r["vw"] * (1.0 - 0.5 * sl))
+            else:
+                tc_pred = span if sl == 0.0 else span * (1.0 - math.sqrt(1.0 - 2.0 * sl)) / sl
         assert abs(r["t_complete"] - tc_pred) <= 2e-3, (
             f"t_complete mismatch: {r['t_complete']:.4f} vs {tc_pred:.4f}"
         )
@@ -89,6 +96,8 @@ def validate_shard(r, expected_cfg=None, span=None):
     for row in ts:
         if not ts_d or row[0] != ts_d[-1][0]:
             ts_d.append(row)
+    if fixed:
+        assert len(ts_d) == len(ts), "fixed shard contains duplicate timestamp"
     Ir = 0.0
     for j in range(len(ts_d) - 1):
         dt = ts_d[j + 1][0] - ts_d[j][0]
@@ -217,12 +226,37 @@ def validate_aux(aux):
     assert abs(n64["c_02724"]["gw_FULL_sum"] / t48["gw_FULL_sum"] - 1.0) < 0.005
     assert shape_l2_tgt(t48, n64["c_02724"]) > 0.12
     assert n64["c_02724"]["fTv_avg_post"] < t48["fTv_avg_post"] * 0.78
+
+    # Resolution-scan patched 3D runs (N=32, 48, 80 [dt=0.25,0.5], 128)
+    rs = {row["tag"]: row for row in aux["resolution_scan"]}
+    assert len(rs) == 18, "expected 18 resolution_scan runs"
+    for row in aux["resolution_scan"]:
+        assert is_finite_tree(row) and row["final"] is True and row["fv_end"] == 0.0
+        assert row["dE_rel_max"] < 1e-11 and row["Px_abs_max"] < 1e-15
+        assert row["fix_mode"] == "all" and row["Nbubbles"] == 83
+
+    kftq32_ladder = [
+        (rs["n32_32_s55_all"]["K_times_fTq_avg_post"] / rs["n32_32_s0_all"]["K_times_fTq_avg_post"] - 1.0) * 100.0,
+        (rs["n48_32_s55_all"]["K_times_fTq_avg_post"] / rs["n48_32_s0_all"]["K_times_fTq_avg_post"] - 1.0) * 100.0,
+        (n64["d_32_s55_all"]["K_times_fTq_avg_post"] / n64["d_32_s0_all"]["K_times_fTq_avg_post"] - 1.0) * 100.0,
+        (rs["n80_32_s55_dt025"]["K_times_fTq_avg_post"] / rs["n80_32_s0_dt025"]["K_times_fTq_avg_post"] - 1.0) * 100.0,
+        (rs["n128_32_s55_all"]["K_times_fTq_avg_post"] / rs["n128_32_s0_all"]["K_times_fTq_avg_post"] - 1.0) * 100.0,
+    ]
+    kftq32_n80_dt05 = (
+        rs["n80_32_s55_dt05"]["K_times_fTq_avg_post"] / rs["n80_32_s0_dt05"]["K_times_fTq_avg_post"] - 1.0
+    ) * 100.0
+    for j in range(len(kftq32_ladder) - 1):
+        assert kftq32_ladder[j] > kftq32_ladder[j + 1], f"non-monotone KfTq ladder: {kftq32_ladder}"
+    assert kftq32_ladder[2] > 0.0 and kftq32_ladder[3] < 0.0 and kftq32_n80_dt05 < 0.0
+
     return {
         "dF_32_fit": n64["c_01773"]["gw_FULL_sum"] / t32["gw_FULL_sum"] - 1.0,
         "dfTv_32_fit": n64["c_01773"]["fTv_avg_post"] / t32["fTv_avg_post"] - 1.0,
         "dF_48_fit": n64["c_02724"]["gw_FULL_sum"] / t48["gw_FULL_sum"] - 1.0,
         "shL2_48_fit": shape_l2_tgt(t48, n64["c_02724"]),
         "dfTv_48_fit": n64["c_02724"]["fTv_avg_post"] / t48["fTv_avg_post"] - 1.0,
+        "kftq32_ladder_32_to_128": kftq32_ladder,
+        "kftq32_n80_dt05": kftq32_n80_dt05,
     }
 
 
@@ -253,7 +287,7 @@ def run_tamper_tests(sample_shard, span):
 def main():
     dman_path = os.path.join(DATA, "manifest.json")
     dman = json.load(open(dman_path))
-    assert dman["problem"] == "PC-3817" and len(dman["files"]) == 11, "unexpected data manifest"
+    assert dman["problem"] == "PC-3817" and len(dman["files"]) == 13, "unexpected data manifest"
     for entry in dman["files"]:
         p = os.path.join(DATA, entry["file"])
         comp = open(p, "rb").read()
@@ -268,6 +302,8 @@ def main():
         (0.08, 0.48, 0.0), (0.08, 0.48, 0.15), (0.08, 0.48, 0.35), (0.08, 0.48, 0.55),
     ]
     shards = [json.loads(gzip.decompress(open(os.path.join(DATA, f"results_{i}.json.gz"), "rb").read())) for i in range(8)]
+    r3_fix = json.loads(gzip.decompress(open(os.path.join(DATA, "results_3_fixed.json.gz"), "rb").read()))
+    r7_fix = json.loads(gzip.decompress(open(os.path.join(DATA, "results_7_fixed.json.gz"), "rb").read()))
     spans = {0.32: shards[0]["t_complete"], 0.48: shards[4]["t_complete"]}
 
     # Verify identical 83-bubble spatial geometry and matched vw*bt nucleation distance
@@ -275,13 +311,14 @@ def main():
     for i in range(4):
         assert shards[i]["bubbles"] == b0, f"shard {i} bubble mismatch"
         assert shards[i + 4]["bubbles"] == b4, f"shard {i+4} bubble mismatch"
+    assert r3_fix["bubbles"] == b0 and r7_fix["bubbles"] == b4, "fixed shard bubble mismatch"
     max_vwbt_diff = max(abs(0.32 * b0[n][3] - 0.48 * b4[n][3]) for n in range(len(b0)))
     assert max_vwbt_diff < 1e-4, f"vw*bt mismatch: {max_vwbt_diff}"
 
     max_dE = max_Px = max_ft = max_pg = 0.0
     tot_snaps = tot_bins = 0
     for i, s in enumerate(shards):
-        m = validate_shard(s, expected_cfg=expected[i], span=spans[s["vw"]])
+        m = validate_shard(s, expected_cfg=expected[i], span=spans[s["vw"]], fixed=False)
         max_dE = max(max_dE, m["dE_rel"])
         max_Px = max(max_Px, m["Px_max"])
         max_ft = max(max_ft, m["max_ft_err"])
@@ -289,7 +326,17 @@ def main():
         tot_snaps += m["n_snaps"]
         tot_bins += m["n_gw_bins"]
 
+    m3f = validate_shard(r3_fix, expected_cfg=(0.08, 0.32, 0.55), span=spans[0.32], fixed=True)
+    m7f = validate_shard(r7_fix, expected_cfg=(0.08, 0.48, 0.55), span=spans[0.48], fixed=True)
+    max_dE = max(max_dE, m3f["dE_rel"], m7f["dE_rel"])
+    max_Px = max(max_Px, m3f["Px_max"], m7f["Px_max"])
+    max_ft = max(max_ft, m3f["max_ft_err"], m7f["max_ft_err"])
+    max_pg = max(max_pg, m3f["max_parseval_gap"], m7f["max_parseval_gap"])
+    tot_snaps_fixed = m3f["n_snaps"] + m7f["n_snaps"]
+    tot_bins_fixed = m3f["n_gw_bins"] + m7f["n_gw_bins"]
+
     # Verify smoking-gun dK/dt sign flip across t=span in results_3 (vw=0.32, slow=0.55)
+    # and sharp reduction/reversal in patched results_3_fixed / results_7_fixed
     def dK_around_span(s, sp):
         ts_d = []
         for row in s["timeseries"]:
@@ -302,40 +349,73 @@ def main():
 
     dk3_pre, dk3_pst = dK_around_span(shards[3], spans[0.32])
     assert dk3_pre < 0.0 and dk3_pst > 0.0, "expected dK/dt sign flip at t=span in shard 3"
+    _, dk3f_pst = dK_around_span(r3_fix, spans[0.32])
+    _, dk7_pst = dK_around_span(shards[7], spans[0.48])
+    _, dk7f_pst = dK_around_span(r7_fix, spans[0.48])
+    assert dk3f_pst < dk3_pst * 0.6, "expected patched shard 3 post-span dK/dt drop"
+    assert dk7_pst > 0.0 and dk7f_pst < 0.0, "expected patched shard 7 post-span dK/dt < 0"
 
     aux = json.loads(gzip.decompress(open(os.path.join(DATA, "audit_aux.json.gz"), "rb").read()))
     aux_m = validate_aux(aux)
 
-    # All-shard U_f^4 predicted/actual ratios relative to results_0
-    def shard_uf(s):
+    # Post-completion trapezoidal time averages for N=192 deceleration trends & U_f^4 ratios
+    def shard_post_stats(s):
         ts_d = []
         for row in s["timeseries"]:
             if not ts_d or row[0] != ts_d[-1][0]:
                 ts_d.append(row)
         post = [row for row in ts_d if row[0] >= s["t_complete"]]
-        k_avg = sum(0.5 * (post[j][2] + post[j + 1][2]) * (post[j + 1][0] - post[j][0]) for j in range(len(post) - 1)) / (post[-1][0] - post[0][0])
-        return math.sqrt(k_avg / (4.0 / 3.0 + s["alpha"]))
+        dt_tot = post[-1][0] - post[0][0]
+        k_avg = sum(0.5 * (post[j][2] + post[j + 1][2]) * (post[j + 1][0] - post[j][0]) for j in range(len(post) - 1)) / dt_tot
+        ftv_avg = sum(0.5 * (post[j][5] + post[j + 1][5]) * (post[j + 1][0] - post[j][0]) for j in range(len(post) - 1)) / dt_tot
+        kftq_avg = sum(
+            0.5 * (post[j][2] * post[j][6] + post[j + 1][2] * post[j + 1][6]) * (post[j + 1][0] - post[j][0])
+            for j in range(len(post) - 1)
+        ) / dt_tot
+        uf = math.sqrt(k_avg / (4.0 / 3.0 + s["alpha"]))
+        return {"K": k_avg, "fTv": ftv_avg, "KfTq": kftq_avg, "Uf": uf, "FULL": sum(s["gw"]["FULL"]), "TT": sum(s["gw"]["TT"])}
 
-    uf0 = shard_uf(shards[0])
-    f0 = sum(shards[0]["gw"]["FULL"])
-    uf4_pa = [((shard_uf(shards[i]) / uf0) ** 4) / (sum(shards[i]["gw"]["FULL"]) / f0) for i in range(1, 8)]
+    p0, p4 = shard_post_stats(shards[0]), shard_post_stats(shards[4])
+    p3f, p7f = shard_post_stats(r3_fix), shard_post_stats(r7_fix)
+    dF_32_192 = (p3f["FULL"] / p0["FULL"] - 1.0) * 100.0
+    dfTv_32_192 = (p3f["fTv"] / p0["fTv"] - 1.0) * 100.0
+    dKfTq_32_192 = (p3f["KfTq"] / p0["KfTq"] - 1.0) * 100.0
+    dF_48_192 = (p7f["FULL"] / p4["FULL"] - 1.0) * 100.0
+    dfTv_48_192 = (p7f["fTv"] / p4["fTv"] - 1.0) * 100.0
+    dKfTq_48_192 = (p7f["KfTq"] / p4["KfTq"] - 1.0) * 100.0
+    # Confirm N=192 <K f_T,q> at vw=0.32 is firmly negative (sign-reversal claim withdrawn)
+    assert aux_m["kftq32_ladder_32_to_128"][-1] > dKfTq_32_192 and dKfTq_32_192 < -5.0
+    assert -84.0 < dF_32_192 < -83.0 and -60.0 < dF_48_192 < -59.0
+    assert -25.0 < dKfTq_48_192 < -22.0
+
+    # All-shard U_f^4 predicted/actual ratios relative to results_0
+    uf0, f0 = p0["Uf"], p0["FULL"]
+    stats_all = [shard_post_stats(s) for s in shards]
+    uf4_pa = [((stats_all[i]["Uf"] / uf0) ** 4) / (stats_all[i]["FULL"] / f0) for i in range(1, 8)]
     assert 0.85 < min(uf4_pa) and max(uf4_pa) > 1.50, f"unexpected uf4 spread: {uf4_pa}"
+    uf4_r3f_r0 = ((p3f["Uf"] / uf0) ** 4) / (p3f["FULL"] / f0)
+    uf4_r7f_r4 = ((p7f["Uf"] / p4["Uf"]) ** 4) / (p7f["FULL"] / p4["FULL"])
+    uf4_r7f_r0 = ((p7f["Uf"] / uf0) ** 4) / (p7f["FULL"] / f0)
 
     tampers = run_tamper_tests(shards[3], spans[0.32])
     assert len(tampers) == 7
 
+    ladder_str = ",".join(f"{x:+.2f}%" for x in aux_m["kftq32_ladder_32_to_128"] + [dKfTq_32_192])
     print("PC-3817 VERIFICATION PASS")
-    print(f"data_manifest_files=11 sha256_ok=11/11")
-    print(f"shards_verified=8/8 bubbles_shared=83 max_vwbt_diff={max_vwbt_diff:.6f}")
+    print("data_manifest_files=13 sha256_ok=13/13")
+    print(f"shards_archived=8/8 shards_fixed_n192=2/2 bubbles_shared=83 max_vwbt_diff={max_vwbt_diff:.6f}")
     print(f"max_dE_rel={max_dE:.3e} max_Px_abs={max_Px:.3e}")
-    print(f"snapshots_verified={tot_snaps} max_fT_err={max_ft:.3e} max_parseval_gap={max_pg:.3e}")
-    print(f"gw_bins_verified={tot_bins} cauchy_schwarz_ok=true")
-    print(f"shard3_span_dKdt_pre={dk3_pre:+.3e} shard3_span_dKdt_post={dk3_pst:+.3e}")
+    print(f"snapshots_archived={tot_snaps} snapshots_fixed={tot_snaps_fixed} max_fT_err={max_ft:.3e} max_parseval_gap={max_pg:.3e}")
+    print(f"gw_bins_archived={tot_bins} gw_bins_fixed={tot_bins_fixed} cauchy_schwarz_ok=true")
+    print(f"shard3_span_dKdt_pre={dk3_pre:+.3e} shard3_span_dKdt_post={dk3_pst:+.3e} fixed_post={dk3f_pst:+.3e}")
+    print(f"n192_patched_32_s0_to_s55 dFULL={dF_32_192:+.2f}% dfTv={dfTv_32_192:+.2f}% dKfTq={dKfTq_32_192:+.2f}% uf4_p_over_a={uf4_r3f_r0:.3f}")
+    print(f"n192_patched_48_s0_to_s55 dFULL={dF_48_192:+.2f}% dfTv={dfTv_48_192:+.2f}% dKfTq={dKfTq_48_192:+.2f}% uf4_p_over_a_vs_r4={uf4_r7f_r4:.3f} vs_r0={uf4_r7f_r0:.3f}")
+    print(f"kftq32_ladder_N32_48_64_80_128_192={ladder_str} N80_dt05={aux_m['kftq32_n80_dt05']:+.2f}%")
     print("uf4_pred_over_actual_r1_to_r7=" + ",".join(f"{x:.3f}" for x in uf4_pa))
-    print(f"aux_verified unit_tests=ok hydro_1d=21 n64_runs=26")
+    print("aux_verified unit_tests=ok hydro_1d=21 n64_runs=26 resolution_scan=18")
     print(
-        f"const_vw_fit_32=0.17728(dF={aux_m['dF_32_fit']*100:+.2f}%,dfTv={aux_m['dfTv_32_fit']*100:+.2f}%) "
-        f"const_vw_fit_48=0.27240(dF={aux_m['dF_48_fit']*100:+.2f}%,shapeL2={aux_m['shL2_48_fit']*100:.2f}%,dfTv={aux_m['dfTv_48_fit']*100:+.2f}%)"
+        f"n64_const_vw_NOT_CONVERGED fit_32=0.17728(dF={aux_m['dF_32_fit']*100:+.2f}%,dfTv={aux_m['dfTv_32_fit']*100:+.2f}%) "
+        f"fit_48=0.27240(dF={aux_m['dF_48_fit']*100:+.2f}%,shapeL2={aux_m['shL2_48_fit']*100:.2f}%,dfTv={aux_m['dfTv_48_fit']*100:+.2f}%)"
     )
     print("tamper_tests=" + ",".join(f"{k}:{v}" for k, v in tampers))
     print(f"tamper_rejected={len(tampers)}/7")
