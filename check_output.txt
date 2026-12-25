@@ -5,6 +5,8 @@ max_dE_rel=9.260e-13 max_Px_abs=7.883e-17
 snapshots_verified=248 max_fT_err=4.896e-09 max_parseval_gap=6.251e-05
 gw_bins_verified=1344 cauchy_schwarz_ok=true
 shard3_span_dKdt_pre=-1.172e-05 shard3_span_dKdt_post=+3.527e-05
-aux_verified unit_tests=ok hydro_1d=21 n64_runs=17
+uf4_pred_over_actual_r1_to_r7=0.937,0.917,0.858,1.520,1.337,1.099,0.984
+aux_verified unit_tests=ok hydro_1d=21 n64_runs=26
+const_vw_fit_32=0.17728(dF=+0.08%,dfTv=-31.75%) const_vw_fit_48=0.27240(dF=-0.03%,shapeL2=15.10%,dfTv=-26.75%)
 tamper_tests=T1_energy_drift:REJECTED,T2_gw_cauchy_schwarz:REJECTED,T3_snapshot_fTv_mismatch:REJECTED,T4_parseval_exceed_K:REJECTED,T5_fv_non_monotone:REJECTED,T6_momentum_drift:REJECTED,T7_t_complete_clock_mismatch:REJECTED
 tamper_rejected=7/7

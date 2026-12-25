@@ -3,33 +3,33 @@
   "files": [
     {
       "path": "README.md",
-      "bytes": 2689,
-      "sha256": "a79ecca094d239e42ce51ff96c962b20a03226bb52db8db3010aed5acf079040"
+      "bytes": 3721,
+      "sha256": "8081b2910f6bb778eb5ec50918ba660db396b199ca1e48f548a54ef66d5d5dcc"
     },
     {
       "path": "check_output.txt",
-      "bytes": 645,
-      "sha256": "a073f3ff514e18ecff9f5a7b51a4ca3efa4c0c9f485b007340267a7f0d59df71"
+      "bytes": 828,
+      "sha256": "749fb062321e49a71c236eadcb5ca6f4383ef33baf4b766f0da9f33571f5b788"
     },
     {
       "path": "log.md",
-      "bytes": 2083,
-      "sha256": "3e87236041652bfa48f27b3332c7b11d7701a4d4a63a9e40356f5c978ca82ee2"
+      "bytes": 3221,
+      "sha256": "0b508b895f70dcf2c81e1f71150d92d1e8ad1abc6fdd6477266c3a7ce696756b"
     },
     {
       "path": "proof.md",
-      "bytes": 22418,
-      "sha256": "e45b18dda7cd7316183c2262332c6de44f0f10ba14252e465dbbe66bcea9a1ad"
+      "bytes": 32599,
+      "sha256": "e34fef2bb3b1a8a26038c18b519c722efc712c95fbf33fa0a387f8774a750821"
     },
     {
       "path": "summary.json",
-      "bytes": 20528,
-      "sha256": "6b08f68e2b0d81dc46599df83288be1289f2d522bef5a1b19217707e5710e021"
+      "bytes": 39906,
+      "sha256": "4e2fd897fa6955b2136480efee4549f9ccffb619330ffa527c80f3b98f087594"
     },
     {
       "path": "verify.py",
-      "bytes": 14845,
-      "sha256": "63af2e17f703329c450fbb5af4ed5c6605ee0fe69cb0dfe07ec0f0d2e6313165"
+      "bytes": 17592,
+      "sha256": "d5f66be30be124a6386f8fa8194bc6c984257985b22bc83ba4287fcc2a2b171a"
     },
     {
       "path": "verify.sh",
@@ -38,13 +38,13 @@
     },
     {
       "path": "data/audit_aux.json.gz",
-      "bytes": 7771,
-      "sha256": "662407c9cb4113806b92e494d00e42e12a15e3ef56718ff93b24a8e36c61c529"
+      "bytes": 12095,
+      "sha256": "933766c4388dbab7b59c3add1654f1f0d25562761811442083d327eee194ce9c"
     },
     {
       "path": "data/manifest.json",
-      "bytes": 3430,
-      "sha256": "754556f5825153af4758cee4c115c04803b3c5abed7ddc9dd2755f27f8cb09f3"
+      "bytes": 3431,
+      "sha256": "856140125150be1ad5e0dc6e98146d27b3f5ddf94673f357712f20d3b34027be"
     },
     {
       "path": "data/results_0.json.gz",

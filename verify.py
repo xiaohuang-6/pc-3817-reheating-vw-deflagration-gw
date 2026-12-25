@@ -184,7 +184,7 @@ def validate_aux(aux):
     assert h1d["slow055_0.32_c1_Nr1600"]["kappa_end"] < h1d["const_0.1986_Nr1600"]["kappa_end"] * 0.8
 
     n64 = {row["tag"]: row for row in aux["n64_runs"]}
-    assert len(n64) == 17, "expected 17 N=64 runs"
+    assert len(n64) == 26, "expected 26 N=64 runs"
     for row in aux["n64_runs"]:
         assert is_finite_tree(row) and row["final"] is True and row["dE_rel_max"] < 1e-11
     # Differential Nyquist bound < 0.1% on FULL/Kavg/TT
@@ -193,10 +193,37 @@ def validate_aux(aux):
     # Differential C^1 hold shifts FULL down > 40% at vw=0.32, slow=0.55
     assert n64["d_32_s55_all"]["gw_FULL_sum"] < n64["d_32_s55_orig"]["gw_FULL_sum"] * 0.6
     assert n64["d_32_s55_all"]["fTv_avg_post"] > n64["d_32_s55_orig"]["fTv_avg_post"] * 2.0
+    # Patched deceleration trends (slow=0 -> 0.55) vs bug-affected orig
+    assert n64["d_32_s55_all"]["gw_FULL_sum"] / n64["d_32_s0_all"]["gw_FULL_sum"] < 0.18
+    assert n64["d_32_s55_all"]["fTv_avg_post"] / n64["d_32_s0_all"]["fTv_avg_post"] > 3.5
     # dt/gw_every convergence < 0.1%
     assert abs(n64["conv_32_dt0125"]["gw_FULL_sum"] / n64["d_32_s0_all"]["gw_FULL_sum"] - 1.0) < 1e-3
-    # Matched constant-vw overpredicts C^1 FULL by > 20% at vw=0.32, slow=0.55
-    assert n64["c_0199"]["gw_FULL_sum"] > n64["d_32_s55_all"]["gw_FULL_sum"] * 1.4
+
+    def shape_l2_tgt(tgt, ctrl):
+        ft, fc = tgt["FULL_bins_0_15"], ctrl["FULL_bins_0_15"]
+        pt = [x / sum(ft) for x in ft]
+        pc = [x / sum(fc) for x in fc]
+        return math.sqrt(sum((a - b) ** 2 for a, b in zip(pc, pt)) / sum(a * a for a in pt))
+
+    # Path-averaged speed fails total power, while fitted constant vw matches total power
+    # but leaves significant fT,v mismatch (and spectral-shape mismatch at vw=0.48)
+    t32, t48 = n64["d_32_s55_all"], n64["d_48_s55_all"]
+    assert n64["c_0199"]["gw_FULL_sum"] > t32["gw_FULL_sum"] * 1.5
+    assert n64["c_0170"]["gw_FULL_sum"] < t32["gw_FULL_sum"] * 0.85
+    assert abs(n64["c_01773"]["gw_FULL_sum"] / t32["gw_FULL_sum"] - 1.0) < 0.005
+    assert n64["c_01773"]["fTv_avg_post"] < t32["fTv_avg_post"] * 0.75
+    assert n64["c_0298"]["gw_FULL_sum"] > t48["gw_FULL_sum"] * 1.2
+    assert n64["c_0232"]["gw_FULL_sum"] < t48["gw_FULL_sum"] * 0.65
+    assert abs(n64["c_02724"]["gw_FULL_sum"] / t48["gw_FULL_sum"] - 1.0) < 0.005
+    assert shape_l2_tgt(t48, n64["c_02724"]) > 0.12
+    assert n64["c_02724"]["fTv_avg_post"] < t48["fTv_avg_post"] * 0.78
+    return {
+        "dF_32_fit": n64["c_01773"]["gw_FULL_sum"] / t32["gw_FULL_sum"] - 1.0,
+        "dfTv_32_fit": n64["c_01773"]["fTv_avg_post"] / t32["fTv_avg_post"] - 1.0,
+        "dF_48_fit": n64["c_02724"]["gw_FULL_sum"] / t48["gw_FULL_sum"] - 1.0,
+        "shL2_48_fit": shape_l2_tgt(t48, n64["c_02724"]),
+        "dfTv_48_fit": n64["c_02724"]["fTv_avg_post"] / t48["fTv_avg_post"] - 1.0,
+    }
 
 
 def run_tamper_tests(sample_shard, span):
@@ -277,7 +304,22 @@ def main():
     assert dk3_pre < 0.0 and dk3_pst > 0.0, "expected dK/dt sign flip at t=span in shard 3"
 
     aux = json.loads(gzip.decompress(open(os.path.join(DATA, "audit_aux.json.gz"), "rb").read()))
-    validate_aux(aux)
+    aux_m = validate_aux(aux)
+
+    # All-shard U_f^4 predicted/actual ratios relative to results_0
+    def shard_uf(s):
+        ts_d = []
+        for row in s["timeseries"]:
+            if not ts_d or row[0] != ts_d[-1][0]:
+                ts_d.append(row)
+        post = [row for row in ts_d if row[0] >= s["t_complete"]]
+        k_avg = sum(0.5 * (post[j][2] + post[j + 1][2]) * (post[j + 1][0] - post[j][0]) for j in range(len(post) - 1)) / (post[-1][0] - post[0][0])
+        return math.sqrt(k_avg / (4.0 / 3.0 + s["alpha"]))
+
+    uf0 = shard_uf(shards[0])
+    f0 = sum(shards[0]["gw"]["FULL"])
+    uf4_pa = [((shard_uf(shards[i]) / uf0) ** 4) / (sum(shards[i]["gw"]["FULL"]) / f0) for i in range(1, 8)]
+    assert 0.85 < min(uf4_pa) and max(uf4_pa) > 1.50, f"unexpected uf4 spread: {uf4_pa}"
 
     tampers = run_tamper_tests(shards[3], spans[0.32])
     assert len(tampers) == 7
@@ -289,7 +331,12 @@ def main():
     print(f"snapshots_verified={tot_snaps} max_fT_err={max_ft:.3e} max_parseval_gap={max_pg:.3e}")
     print(f"gw_bins_verified={tot_bins} cauchy_schwarz_ok=true")
     print(f"shard3_span_dKdt_pre={dk3_pre:+.3e} shard3_span_dKdt_post={dk3_pst:+.3e}")
-    print(f"aux_verified unit_tests=ok hydro_1d=21 n64_runs=17")
+    print("uf4_pred_over_actual_r1_to_r7=" + ",".join(f"{x:.3f}" for x in uf4_pa))
+    print(f"aux_verified unit_tests=ok hydro_1d=21 n64_runs=26")
+    print(
+        f"const_vw_fit_32=0.17728(dF={aux_m['dF_32_fit']*100:+.2f}%,dfTv={aux_m['dfTv_32_fit']*100:+.2f}%) "
+        f"const_vw_fit_48=0.27240(dF={aux_m['dF_48_fit']*100:+.2f}%,shapeL2={aux_m['shL2_48_fit']*100:.2f}%,dfTv={aux_m['dfTv_48_fit']*100:+.2f}%)"
+    )
     print("tamper_tests=" + ",".join(f"{k}:{v}" for k, v in tampers))
     print(f"tamper_rejected={len(tampers)}/7")
 

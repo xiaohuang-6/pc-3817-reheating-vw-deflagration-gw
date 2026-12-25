@@ -3,10 +3,10 @@
   "files": [
     {
       "file": "audit_aux.json.gz",
-      "bytes_compressed": 7771,
-      "bytes_decompressed": 38835,
-      "sha256_compressed": "662407c9cb4113806b92e494d00e42e12a15e3ef56718ff93b24a8e36c61c529",
-      "sha256_decompressed": "8ac2a48733a7103240761ab9620584243a6c5a1f025a6abada8479a504febb42"
+      "bytes_compressed": 12095,
+      "bytes_decompressed": 57439,
+      "sha256_compressed": "933766c4388dbab7b59c3add1654f1f0d25562761811442083d327eee194ce9c",
+      "sha256_decompressed": "313cfd7dfe08b3fd2a5984e8e25090b0fb05a0269106c27c915b65fa63a0ac85"
     },
     {
       "file": "results_0.json.gz",
